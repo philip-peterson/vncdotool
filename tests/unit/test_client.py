@@ -1330,3 +1330,104 @@ def load_tests(loader, tests, pattern):
         case = type(name, (JpegQualityLevel, TestCase), {"level": level})
         suite.addTest(case("test_offers_the_pseudo_encoding_that_carries_it"))
     return suite
+
+
+class TestQemuExtendedKeyEvents(TestCase):
+    """Once QEMU accepts the QEMU Extended Key Event pseudo-encoding, keys go
+    as the XT keycode that types them, with Shift pressed for a character
+    that needs it."""
+
+    SHIFT = mock.call(Key.ShiftLeft, 0x2A, down=True)
+    UNSHIFT = mock.call(Key.ShiftLeft, 0x2A, down=False)
+
+    def setUp(self) -> None:
+        self.client = VNCDoToolClient()
+        self.client.transport = mock.Mock()
+        self.client.factory = mock.Mock()
+        self.client.factory.force_caps = False
+        self.client.factory.keyboard_layout = 'en-us'
+        self.client.negotiated_encodings.add(rfb.Encoding.PSEUDO_QEMU_EXTENDED_KEY_EVENT)
+        self.client.keyEvent = mock.Mock()  # type: ignore[method-assign]
+        self.client.qemuExtendedKeyEvent = mock.Mock()  # type: ignore[method-assign]
+
+    def sent(self) -> list:
+        return self.client.qemuExtendedKeyEvent.call_args_list
+
+    def test_an_unshifted_character_is_its_key_alone(self) -> None:
+        self.client.keyPress('a')
+        assert self.sent() == [
+            mock.call(ord('a'), 0x1E, down=True),
+            mock.call(ord('a'), 0x1E, down=False),
+        ]
+        self.client.keyEvent.assert_not_called()
+
+    def test_a_shifted_symbol_gets_shift_pressed_around_it(self) -> None:
+        self.client.keyPress('&')
+        assert self.sent() == [
+            self.SHIFT,
+            mock.call(ord('&'), 0x08, down=True),
+            mock.call(ord('&'), 0x08, down=False),
+            self.UNSHIFT,
+        ]
+
+    def test_a_capital_gets_shift_pressed_around_it(self) -> None:
+        self.client.keyPress('A')
+        assert self.sent() == [
+            self.SHIFT,
+            mock.call(ord('A'), 0x1E, down=True),
+            mock.call(ord('A'), 0x1E, down=False),
+            self.UNSHIFT,
+        ]
+
+    def test_shift_already_held_is_not_pressed_again(self) -> None:
+        self.client.keyPress('shift-7')
+        assert self.sent() == [
+            self.SHIFT,
+            mock.call(ord('7'), 0x08, down=True),
+            mock.call(ord('7'), 0x08, down=False),
+            self.UNSHIFT,
+        ]
+
+    def test_force_caps_adds_no_second_shift(self) -> None:
+        self.client.factory.force_caps = True
+        self.client.keyPress('&')
+        assert self.sent() == [
+            self.SHIFT,
+            mock.call(ord('&'), 0x08, down=True),
+            mock.call(ord('&'), 0x08, down=False),
+            self.UNSHIFT,
+        ]
+
+    def test_keydown_holds_shift_until_the_keyup(self) -> None:
+        self.client.keyDown('&')
+        assert self.sent() == [self.SHIFT, mock.call(ord('&'), 0x08, down=True)]
+        self.client.keyUp('&')
+        assert self.sent()[2:] == [mock.call(ord('&'), 0x08, down=False), self.UNSHIFT]
+
+    def test_an_extended_key_is_sent_with_its_e0_bit(self) -> None:
+        self.client.keyPress('right')
+        assert self.sent() == [
+            mock.call(Key.Right, 0xCD, down=True),
+            mock.call(Key.Right, 0xCD, down=False),
+        ]
+
+    def test_a_chord_mixes_known_keys_and_plain_keysyms(self) -> None:
+        """rfbproto: a keysym without a known keycode goes as a plain KeyEvent."""
+        self.client.keyPress('ctrl-meta')
+        assert self.sent() == [
+            mock.call(Key.ControlLeft, 0x1D, down=True),
+            mock.call(Key.ControlLeft, 0x1D, down=False),
+        ]
+        assert self.client.keyEvent.call_args_list == [
+            mock.call(Key.MetaLeft, down=True),
+            mock.call(Key.MetaLeft, down=False),
+        ]
+
+    def test_a_server_that_did_not_accept_the_encoding_gets_plain_keyevents(self) -> None:
+        self.client.negotiated_encodings.discard(rfb.Encoding.PSEUDO_QEMU_EXTENDED_KEY_EVENT)
+        self.client.keyPress('&')
+        self.client.qemuExtendedKeyEvent.assert_not_called()
+        assert self.client.keyEvent.call_args_list == [
+            mock.call(ord('&'), down=True),
+            mock.call(ord('&'), down=False),
+        ]

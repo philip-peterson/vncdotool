@@ -27,7 +27,7 @@ from twisted.internet.interfaces import IConnector
 from twisted.python.failure import Failure
 from twisted.python.log import PythonLoggingObserver
 
-from . import decoders, pixelformat, websocket
+from . import decoders, keyboard, pixelformat, websocket
 from .capture import check_capture_target
 from .cursor import CursorMode
 from .client import (
@@ -683,6 +683,13 @@ def vncdo(argv: list[str] | None = None) -> None:
         help="for non-compliant servers, send shift-LETTER, ensures capitalization works",
     )
     parser.add_argument(
+        "--keyboard-layout",
+        choices=sorted(keyboard.LAYOUTS),
+        default=keyboard.EN_US.name,
+        help="the guest's keyboard layout, for servers such as QEMU that take "
+        "the key rather than the character [%(default)s]",
+    )
+    parser.add_argument(
         "--cursor",
         type=CursorMode,
         choices=list(CursorMode),
@@ -810,6 +817,8 @@ def vncdo(argv: list[str] | None = None) -> None:
 
     if options.force_caps:
         factory.force_caps = True
+
+    factory.keyboard_layout = options.keyboard_layout
 
     if options.encodings:
         try:

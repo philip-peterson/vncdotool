@@ -911,6 +911,13 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
         assert not options.disable_desktop_resizing
         assert not options.incremental_refreshes
 
+    def test_keyboard_layout_defaults_to_en_us(self) -> None:
+        options, args = self.parse(['key', 'a'])
+        assert options.keyboard_layout == 'en-us'
+
+    def test_an_unknown_keyboard_layout_is_a_usage_error(self) -> None:
+        assert 'xx-yy' in self.usage_error(['--keyboard-layout', 'xx-yy', 'key', 'a'])
+
     def test_no_command_is_a_usage_error(self) -> None:
         assert 'no command provided' in self.usage_error([])
 

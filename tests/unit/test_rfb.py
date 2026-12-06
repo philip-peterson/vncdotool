@@ -133,6 +133,22 @@ class TestRFB(TestCase):
             b"\xf8\x00\x00\x00\x00\x00\x00\x04\x03abc"
         )
 
+    def test_qemuExtendedKeyEvent(self):
+        """rfbproto's own example rows: XK_A on XT 0x1e, and XK_Right on
+        0xe0 0x4d, which encodes as 0xcd."""
+        self.client.qemuExtendedKeyEvent(0x41, 0x1E, down=True)
+        self.client.qemuExtendedKeyEvent(0xFF53, 0xCD, down=False)
+        self.client.transport.write.assert_has_calls([
+            mock.call(
+                b"\xff"  # QEMU client message
+                b"\x00"  # extended key event
+                b"\x00\x01"  # down-flag
+                b"\x00\x00\x00\x41"  # keysym
+                b"\x00\x00\x00\x1e"  # keycode
+            ),
+            mock.call(b"\xff\x00\x00\x00\x00\x00\xff\x53\x00\x00\x00\xcd"),
+        ])
+
     def test_setDesktopSize(self):
         """The request bytes TigerVNC 1.12 granted on a raw socket, not bytes
         read back off this client.

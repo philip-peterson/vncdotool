@@ -19,7 +19,7 @@ from twisted.python.failure import Failure
 from zope.interface import implementer
 
 from . import __version__ as VNCDOTOOL_VERSION
-from . import websocket
+from . import keyboard, websocket
 from .capture import CaptureWriter, HandshakeScrubber
 from .const import AuthTypes, Encoding, MsgC2S, QemuClientMessage
 from .client import VNCDoToolClient
@@ -511,6 +511,7 @@ class VNCLoggingServerFactory(portforward.ProxyFactory):
     cursor = CursorMode.OMIT
     pseudodesktop = True
     qemu_extended_key = True
+    keyboard_layout = keyboard.EN_US.name
     last_rect = True
     fence = False
     force_caps = False

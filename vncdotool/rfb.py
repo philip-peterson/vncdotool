@@ -49,6 +49,7 @@ from .const import (
     FenceFlags,
     MsgC2S,
     MsgS2C,
+    QemuClientMessage,
     Screen,
     VeNCryptSubtypes,
 )
@@ -528,6 +529,22 @@ class RFBClient(Protocol):
         """For most ordinary keys, the "keysym" is the same as the corresponding ASCII value.
         Other common keys are shown in the ``Key`` constants."""
         self.transport.write(pack("!BBxxI", MsgC2S.KEY_EVENT, down, key))
+
+    def qemuExtendedKeyEvent(self, keysym: Key | int, keycode: int, down: bool = True) -> None:
+        """A key event that names the key as well as the keysym: QEMU types the
+        XT *keycode* on the guest's own layout and ignores *keysym*. Only legal
+        once the server has accepted the QEMU Extended Key Event pseudo-encoding.
+        """
+        self.transport.write(
+            pack(
+                "!BBHII",
+                MsgC2S.QEMU_CLIENT_MESSAGE,
+                QemuClientMessage.EXTENDED_KEY_EVENT,
+                down,
+                keysym,
+                keycode,
+            )
+        )
 
     def pointerEvent(self, x: int, y: int, buttonmask: int = 0) -> None:
         """Indicates either pointer movement or a pointer button press or release. The pointer is

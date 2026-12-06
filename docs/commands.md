@@ -64,6 +64,15 @@ reported; each part of it is sent as a literal character.
 `--force-caps` sends capitals as `shift-LETTER`, for servers that
 otherwise type them lowercase.
 
+Against QEMU (Proxmox, libvirt, plain `qemu -vnc`), keys go as the key
+that types them rather than the character: QEMU accepts the QEMU Extended
+Key Event pseudo-encoding, and then types the key on the guest's own
+layout. vncdo presses Shift around a character that needs it, so `type
+'a & b'` arrives as written with or without `--force-caps`.
+`--keyboard-layout` names the guest's layout; `en-us`, the default, is the
+only one so far. A key the layout has no key for (`meta`, `f13`-`f20`)
+goes as a plain keysym, as against any other server.
+
 ## keydown KEY, kdown KEY
 
 Press KEY and leave it held. Nothing releases it but a matching `keyup`

@@ -1,4 +1,5 @@
 ## 2.0.0.dev0 (UNRELEASED)
+- Fix `type` and `key` against QEMU turning shifted characters into their unshifted key -- `&` into `7`, `:` into `;` -- unless `--force-caps` was given. vncdo now sends QEMU Extended Key Events once QEMU accepts them, naming the key on the guest's layout and pressing Shift for characters that need it; `--keyboard-layout` names that layout, `en-us` by default (#269)
 - The unit suite runs from a source tarball with vncdotool installed anywhere: it no longer needs the console scripts beside the interpreter or a git checkout, so a distribution build such as pybuild can run it (@sibson, #556)
 - Fix `capture`, `expect` and `stable` hanging forever instead of failing when the connection drops mid-call; they now raise `ConnectionLostError` (@sibson)
 - `vnclog -s ws://...`/`wss://...` now works, including `--capture-raw`, for recording a session against a server only reachable over a WebSocket -- Proxmox's console among them. `vnclog` previously refused any `ws://` address outright (@sibson, #138)

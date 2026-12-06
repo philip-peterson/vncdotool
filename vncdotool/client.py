@@ -22,10 +22,10 @@ from twisted.internet.interfaces import IConnector, ITCPTransport
 from twisted.internet.protocol import connectionDone
 from twisted.python.failure import Failure
 
-from . import decoders, pixelformat, rfb, websocket
+from . import decoders, keyboard, pixelformat, rfb, websocket
 from .const import JPEG_QUALITY_ENCODINGS
 from .cursor import CursorMode
-from .keys import KEYMAP
+from .keys import KEYMAP, Key
 
 TClient = TypeVar("TClient", bound="VNCDoToolClient")
 TFile = Union[str, Path, IO[bytes]]
@@ -252,6 +252,10 @@ class VNCDoToolClient(rfb.RFBClient):
     def __init__(self) -> None:
         super().__init__()
         self._fullscreen = _FullScreenReceived.satisfied()
+        # Keysyms sent down as extended key events and not yet released, and
+        # those of them that this client pressed Shift for.
+        self._held: set[int] = set()
+        self._auto_shifted: set[int] = set()
 
     def connectionMade(self) -> None:
         super().connectionMade()
@@ -285,6 +289,40 @@ class VNCDoToolClient(rfb.RFBClient):
         reactor.callLater(duration, d.callback, self)
         return d
 
+    def _keyboardLayout(self) -> keyboard.Layout | None:
+        if rfb.Encoding.PSEUDO_QEMU_EXTENDED_KEY_EVENT not in self.negotiated_encodings:
+            return None
+        return keyboard.LAYOUTS.get(self.factory.keyboard_layout)
+
+    def _shiftHeld(self) -> bool:
+        return bool(self._auto_shifted) or Key.ShiftLeft in self._held or Key.ShiftRight in self._held
+
+    def _sendKey(self, keysym: int, down: bool) -> None:
+        """Send *keysym* as a QEMU Extended Key Event when the server accepted
+        them and the layout knows its key, else as a plain KeyEvent.
+
+        QEMU types an extended event's keycode and ignores its keysym, so a
+        character that needs Shift on the layout gets Shift pressed around it,
+        unless Shift is already held.
+        """
+        layout = self._keyboardLayout()
+        stroke = layout.stroke(keysym) if layout is not None else None
+        if stroke is None:
+            self.keyEvent(keysym, down=down)
+            return
+        if down:
+            if stroke.shift and not self._shiftHeld():
+                self._auto_shifted.add(keysym)
+                self.qemuExtendedKeyEvent(Key.ShiftLeft, keyboard.SHIFT.keycode, down=True)
+            self.qemuExtendedKeyEvent(keysym, stroke.keycode, down=True)
+            self._held.add(keysym)
+        else:
+            self.qemuExtendedKeyEvent(keysym, stroke.keycode, down=False)
+            self._held.discard(keysym)
+            if keysym in self._auto_shifted:
+                self._auto_shifted.discard(keysym)
+                self.qemuExtendedKeyEvent(Key.ShiftLeft, keyboard.SHIFT.keycode, down=False)
+
     def keyPress(self: TClient, key: str) -> TClient:
         """Send a key press to the server
 
@@ -293,9 +331,9 @@ class VNCDoToolClient(rfb.RFBClient):
         keys = self._decodeKey(key)
         log.debug("keyPress %s", keys)
         for k in keys:
-            self.keyEvent(k, down=True)
+            self._sendKey(k, down=True)
         for k in reversed(keys):
-            self.keyEvent(k, down=False)
+            self._sendKey(k, down=False)
 
         return self
 
@@ -303,7 +341,7 @@ class VNCDoToolClient(rfb.RFBClient):
         keys = self._decodeKey(key)
         log.debug("keyDown %s", keys)
         for k in keys:
-            self.keyEvent(k, down=True)
+            self._sendKey(k, down=True)
 
         return self
 
@@ -311,7 +349,7 @@ class VNCDoToolClient(rfb.RFBClient):
         keys = self._decodeKey(key)
         log.debug("keyUp %s", keys)
         for k in keys:
-            self.keyEvent(k, down=False)
+            self._sendKey(k, down=False)
 
         return self
 
@@ -917,6 +955,7 @@ class VNCDoToolFactory(rfb.RFBFactory):
     cursor = CursorMode.OMIT
     pseudodesktop = True
     qemu_extended_key = True
+    keyboard_layout = keyboard.EN_US.name
     last_rect = True
     # Nothing here initiates a fence or waits on one, so offering the encoding
     # would only invite traffic the client discards.
